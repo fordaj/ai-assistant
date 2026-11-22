@@ -108,6 +108,19 @@ sets `accentColor` in config.
 - **RecipeServer** — first consumer; keeps its exact endpoints and client behavior via an adapter.
 - **homeboard** — second consumer; Node proxy with read-only tools and its own theming.
 
+## Onboarding other hosts
+
+Adding a third consumer is a four-step change: add this repo as a submodule,
+include the two root-level browser files, set `window.AiAssistantConfig`, and
+implement the four-endpoint contract (or proxy to a running Assistant Core via
+a `HostAdapter`). See RecipeServer (`ai_assistant.py` adapter) and homeboard
+(`collector/server.js` proxy) for the two patterns.
+
+Not every sibling project is a good fit. AirFrame and smart-string-lights have
+size-constrained ESP32 firmware UIs with no backend LLM; the remaining
+self-hosted repos are CLI tools with no browser UI. Onboard only where there is
+a real dashboard to put the bubble on.
+
 ## Versioning
 
 Pinned via git submodule commit. Hosts upgrade explicitly with
