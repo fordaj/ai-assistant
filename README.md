@@ -8,7 +8,7 @@ changing that app's client-visible behavior.
 ## Layout
 
 - `client/` — `ai-assistant.js` and `ai-assistant.css`. Self-contained; no build step, no runtime dependencies.
-- `server/` — the shared Assistant Core service and its contract (in progress).
+- `server/` — the provider-agnostic Assistant Core: agent loop, Ollama adapter, pluggable tools, sanitized Markdown renderer, and a stdlib HTTP service. See `server/README.md`.
 
 ## Philosophy
 
@@ -56,6 +56,26 @@ When both are present, `window.AiAssistantConfig` wins. Nested objects are deep-
 | `features.quantities` | `true` | `.quantity` typesetting via a global `RecipeScaler`. |
 | `features.dictation` | `true` | Microphone/long-press (still gated on HTTPS + server capability). |
 | `headers` | `{}` | Extra headers added to every API request. |
+
+## Running the core service
+
+```python
+from server.service import create_server
+
+server = create_server(my_host_adapter, host="127.0.0.1", port=8765)
+server.serve_forever()
+```
+
+A host adapter supplies `config()`, `tools()`, `context(payload)`,
+`render_markdown(text)`, `error_status(exc)`, and optionally `transcribe(blob)`
+and `status_extras()`. See `server/service.py` for the protocol. Install the
+optional Markdown dependencies from `server/requirements.txt` if the host does
+not already provide them. Run the core tests with:
+
+```
+uv run --with markdown --with pymdown-extensions --with beautifulsoup4 \
+  python -m unittest discover -s server/test -v
+```
 
 ### CSS token contract
 
