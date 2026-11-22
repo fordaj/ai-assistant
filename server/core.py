@@ -140,8 +140,11 @@ def run_assistant(
         {"role": "user", "content": clean_message},
     ]
 
-    registry = (tools or ToolRegistry()).for_capabilities(config.read_only)
-    definitions = registry.as_openai_tools()
+    registry = tools or ToolRegistry()
+    # Read-only mode withholds write tools from the model, but the handlers
+    # stay registered so a hallucinated call still gets the host's specific
+    # "not available here" error instead of an opaque unknown-tool reply.
+    definitions = registry.for_capabilities(config.read_only).as_openai_tools()
 
     state: dict[str, Any] = {"edited": False}
     metrics: dict[str, Any] = {}

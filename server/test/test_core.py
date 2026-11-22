@@ -318,6 +318,31 @@ class AssistantCoreTest(unittest.TestCase):
             ["lookup"],
         )
 
+    def test_hallucinated_write_tool_reaches_handler_in_read_only_mode(self) -> None:
+        calls: list[str] = []
+
+        def update(arguments: dict, context: Context, state: dict, emit_status) -> dict:
+            calls.append("update")
+            return {"error": "Editing is only available on a recipe page"}
+
+        tools = ToolRegistry.of(Tool("update", "Change a value.", {"type": "object", "properties": {}, "required": []}, update, write=True))
+        read_only_config = AssistantConfig(
+            endpoint=self.config.endpoint,
+            model=self.config.model,
+            prompt_text=self.config.prompt_text,
+            read_only=True,
+            model_timeout_seconds=5,
+        )
+        self.script(
+            (200, {"message": {"role": "assistant", "tool_calls": [{"function": {"name": "update", "arguments": {}}}]}}),
+            (200, _reply("Understood.")),
+        )
+        result = run_assistant(read_only_config, "Do it", [], Context(), tools)
+
+        self.assertEqual(calls, ["update"])
+        self.assertFalse(result["edited"])
+        self.assertIn("Editing is only available", json.loads(_OllamaHandler.requests[-1]["messages"][-1]["content"])["error"])
+
     # ----- status -------------------------------------------------------------
 
     def test_status_endpoint_key_set(self) -> None:
