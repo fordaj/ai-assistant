@@ -8,12 +8,19 @@ required.
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+# Make the tests importable when a host repo collects this submodule's tree.
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
 from server.contract import (
     STATUS_CHECKING_MODEL,
