@@ -1,0 +1,785 @@
+/* ---------- AI assistant (recipe pages and the index) ---------- */
+/* A floating bubble in the bottom-right corner. On mobile it disappears
+   while scrolling down and comes back when scrolling up (the behavior is
+   driven by ai-assistant.js through the .ai-assistant--hidden class); on
+   wider screens it stays put. Colors come from definitions.css so light
+   and dark mode are both handled by the shared theme tokens. */
+
+.ai-assistant {
+  /* The wrapper is unpositioned; the button and panel are fixed to the
+     viewport so they can move independently. */
+  font: inherit;
+
+  /* Token contract. Each alias falls back to the host app's token, then to a
+     standalone value, so RecipeServer keeps its exact palette and other hosts
+     only need to supply their equivalents (or set --assistant-accent). */
+  --assistant-accent: var(--food-color, #8d5542);
+  --assistant-accent-hover: var(
+    --food-color-hover,
+    color-mix(in srgb, var(--assistant-accent) 85%, black)
+  );
+  --assistant-page-bg: var(--page-bg, #ffffff);
+  --assistant-card-bg: var(--card-bg, var(--surface, #ffffff));
+  --assistant-text: var(--text-color, var(--ink, #1b1d18));
+  --assistant-border: var(--border-color, #d8d3cb);
+  --assistant-hover-border: var(--hover-border-color, var(--assistant-border));
+  --assistant-hover-bg: var(
+    --hover-bg,
+    color-mix(in srgb, var(--assistant-text) 5%, var(--assistant-card-bg))
+  );
+  --assistant-heading: var(--heading-color, var(--assistant-text));
+  --assistant-text-muted: var(--text-muted, #6b665e);
+  --assistant-muted: var(--muted-color, var(--assistant-text-muted));
+  --assistant-metadata: var(--metadata-color, var(--assistant-text-muted));
+  --assistant-input-bg: var(--input-bg, var(--assistant-card-bg));
+  --assistant-danger: var(--danger-color, #a83d32);
+  --assistant-subtle-shadow: var(--subtle-shadow, 0 2px 12px rgb(0 0 0 / 12%));
+  --assistant-hover-shadow: var(--hover-shadow, var(--assistant-subtle-shadow));
+  --assistant-font-body: var(--font-body, inherit);
+}
+
+.ai-assistant__button {
+  position: fixed;
+  right: 1.25rem;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  z-index: 9000;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 3.5rem;
+  height: 3.5rem;
+  padding: 0;
+
+  border: 1px solid var(--assistant-accent);
+  border-radius: 50%;
+  /* A muted fill with the accent icon standing on it. */
+  background: color-mix(in srgb, var(--assistant-accent) 14%, var(--assistant-card-bg));
+  color: var(--assistant-accent);
+  box-shadow: var(--assistant-subtle-shadow);
+
+  /* Long-press dictation must not select text or summon callouts. */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 200ms ease,
+    opacity 200ms ease,
+    transform 200ms ease;
+}
+
+.ai-assistant__button:hover {
+  background: color-mix(in srgb, var(--assistant-accent) 22%, var(--assistant-card-bg));
+  transform: scale(1.06);
+}
+
+.ai-assistant__button:focus-visible {
+  outline: 2px solid var(--assistant-accent);
+  outline-offset: 3px;
+}
+
+.ai-assistant__button svg {
+  width: 1.6rem;
+  height: 1.6rem;
+  flex-shrink: 0;
+}
+
+/* ---------- Dictating state (long-press hold) ---------- */
+
+.ai-assistant--dictating .ai-assistant__button {
+  background: color-mix(in srgb, var(--assistant-danger) 16%, var(--assistant-card-bg));
+  border-color: var(--assistant-danger);
+  color: var(--assistant-danger);
+  box-shadow:
+    0 0 0 0.4rem color-mix(in srgb, var(--assistant-danger) 25%, transparent),
+    var(--assistant-subtle-shadow);
+  transform: scale(1.05);
+}
+
+/* ---------- Microphone popups ---------- */
+/* Shown while a dictation is in progress. The bubble's popup sits directly
+   above the bubble (the thumb covers the bubble); the composer's popup sits
+   directly above the field. Informational only. */
+
+.ai-assistant__mic,
+.ai-assistant__field-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  max-width: min(17rem, calc(100vw - 2.5rem));
+
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--assistant-border);
+  border-radius: 999px;
+  background: var(--assistant-card-bg);
+  color: var(--assistant-text);
+  box-shadow: var(--assistant-hover-shadow);
+
+  font-size: 0.85rem;
+  line-height: 1.3;
+
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(0.75rem) scale(0.85);
+  transform-origin: bottom right;
+
+  pointer-events: none;
+
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease,
+    visibility 180ms ease;
+}
+
+.ai-assistant__mic {
+  position: fixed;
+  right: 1.25rem;
+  bottom: calc(1.25rem + 4rem + env(safe-area-inset-bottom));
+  z-index: 9001;
+}
+
+.ai-assistant__field-status {
+  position: absolute;
+  bottom: calc(100% + 0.4rem);
+  right: 0.5rem;
+  z-index: 5;
+}
+
+.ai-assistant__mic--visible,
+.ai-assistant__field-status--visible {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+
+.ai-assistant__mic-icon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 1.25rem;
+  height: 1.25rem;
+  color: currentColor;
+}
+
+.ai-assistant__mic-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ai-assistant__mic-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-assistant__mic[data-state="preparing"] .ai-assistant__mic-icon,
+.ai-assistant__mic[data-state="recording"] .ai-assistant__mic-icon,
+.ai-assistant__mic[data-state="transcribing"] .ai-assistant__mic-icon,
+.ai-assistant__field-status[data-state="preparing"] .ai-assistant__mic-icon,
+.ai-assistant__field-status[data-state="recording"] .ai-assistant__mic-icon,
+.ai-assistant__field-status[data-state="transcribing"] .ai-assistant__mic-icon {
+  animation: ai-assistant-mic-pulse 1.2s ease-in-out infinite;
+}
+
+.ai-assistant__mic[data-state="recording"],
+.ai-assistant__field-status[data-state="recording"] {
+  color: var(--assistant-danger);
+  border-color: color-mix(in srgb, var(--assistant-danger) 45%, var(--assistant-card-bg));
+}
+
+.ai-assistant__mic[data-state="transcribing"],
+.ai-assistant__field-status[data-state="transcribing"] {
+  color: var(--assistant-accent);
+  border-color: var(--assistant-hover-border);
+}
+
+.ai-assistant__mic[data-state="complete"],
+.ai-assistant__field-status[data-state="complete"] {
+  color: var(--assistant-accent);
+  border-color: var(--assistant-hover-border);
+}
+
+.ai-assistant__mic[data-state="error"],
+.ai-assistant__field-status[data-state="error"] {
+  color: var(--assistant-danger);
+  border-color: color-mix(in srgb, var(--assistant-danger) 45%, var(--assistant-card-bg));
+}
+
+@keyframes ai-assistant-mic-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Scrolling down on mobile slides the bubble out of view; scrolling up
+   (or opening the panel) brings it back. */
+.ai-assistant--hidden .ai-assistant__button {
+  opacity: 0;
+  transform: translateY(1rem) scale(0.9);
+  pointer-events: none;
+}
+
+@media (min-width: 601px) {
+  /* The scroll-hide behavior is mobile-only. */
+  .ai-assistant--hidden .ai-assistant__button {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+}
+
+/* ---------- Panel ---------- */
+
+.ai-assistant__panel {
+  position: fixed;
+  right: 1.25rem;
+  bottom: calc(1.25rem + 4rem + env(safe-area-inset-bottom));
+  z-index: 9001;
+
+  display: flex;
+  flex-direction: column;
+
+  width: min(24rem, calc(100vw - 2.5rem));
+  height: min(34rem, 65dvh);
+
+  border: 1px solid var(--assistant-border);
+  border-radius: 16px;
+  background: var(--assistant-card-bg);
+  color: var(--assistant-text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 18%);
+
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(0.75rem) scale(0.96);
+  transform-origin: bottom right;
+  transition:
+    opacity 200ms ease,
+    transform 200ms ease,
+    visibility 200ms ease;
+}
+
+.ai-assistant--open .ai-assistant__panel {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+
+.ai-assistant__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex: 0 0 auto;
+
+  padding: 0.75rem 0.5rem 0.75rem 1rem;
+  border-bottom: 1px solid var(--assistant-border);
+  background: var(--assistant-card-bg);
+}
+
+.ai-assistant__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+
+  color: var(--assistant-heading);
+  font-family: var(--assistant-font-body);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.ai-assistant__title svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--assistant-accent);
+  flex-shrink: 0;
+}
+
+.ai-assistant__close {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border: 0;
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
+  background: transparent;
+  color: var(--assistant-text);
+  font-size: 1.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ai-assistant__close:hover {
+  background: var(--assistant-hover-bg);
+}
+
+.ai-assistant__close:focus-visible {
+  outline: 2px solid var(--assistant-accent);
+}
+
+/* ---------- Conversation ---------- */
+
+.ai-assistant__messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  padding: 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ai-assistant__message {
+  max-width: 88%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 14px;
+
+  font-size: 0.95rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-assistant__message--user {
+  align-self: flex-end;
+  background: var(--assistant-accent);
+  color: var(--assistant-page-bg);
+  border-bottom-right-radius: 4px;
+}
+
+.ai-assistant__message--assistant {
+  align-self: flex-start;
+  background: var(--assistant-hover-bg);
+  color: var(--assistant-text);
+  border: 1px solid var(--assistant-border);
+  border-bottom-left-radius: 4px;
+}
+
+.ai-assistant__message--error {
+  align-self: flex-start;
+  background: color-mix(in srgb, var(--assistant-danger) 12%, var(--assistant-card-bg));
+  border: 1px solid color-mix(in srgb, var(--assistant-danger) 45%, var(--assistant-card-bg));
+  color: var(--assistant-danger);
+  border-bottom-left-radius: 4px;
+}
+
+.ai-assistant__message--intro {
+  align-self: flex-start;
+  background: transparent;
+  border: 1px dashed var(--assistant-border);
+  color: var(--assistant-text-muted);
+}
+
+.ai-assistant__notice {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+
+  padding: 0.5rem 0.65rem 0.5rem 0.75rem;
+  border: 1px solid var(--assistant-hover-border);
+  border-radius: 10px;
+  background: var(--assistant-card-bg);
+  color: var(--assistant-metadata);
+
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.ai-assistant__notice-button {
+  flex: 0 0 auto;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--assistant-accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--assistant-accent);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.ai-assistant__notice-button:hover {
+  background: var(--assistant-hover-bg);
+}
+
+.ai-assistant__notice-button:focus-visible {
+  outline: 2px solid var(--assistant-accent);
+}
+
+/* ---------- Status line ---------- */
+
+.ai-assistant__status {
+  flex: 0 0 auto;
+  min-height: 1.1rem;
+  margin: 0;
+  padding: 0 1rem;
+
+  color: var(--assistant-text-muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ai-assistant__status--busy {
+  animation: ai-assistant-status-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes ai-assistant-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* ---------- Composer ---------- */
+
+.ai-assistant__composer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+
+  padding: 0.5rem 0.75rem 0.75rem;
+  border-top: 1px solid var(--assistant-border);
+  background: var(--assistant-card-bg);
+}
+
+.ai-assistant__field {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ai-assistant__field--dictation .ai-assistant__input {
+  padding-right: 2.4rem;
+}
+
+.ai-assistant__input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  resize: none;
+
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--assistant-border);
+  border-radius: 14px;
+  background: var(--assistant-input-bg);
+  color: var(--assistant-text);
+
+  /* Text fields must stay at least 16px so iOS Safari does not zoom. */
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  max-height: 8rem;
+  overflow-y: auto;
+}
+
+.ai-assistant__input:focus {
+  outline: none;
+  border-color: var(--assistant-accent);
+}
+
+.ai-assistant__input:focus-visible {
+  outline: 2px solid var(--assistant-accent);
+}
+
+.ai-assistant__send {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+
+  border: 0;
+  border-radius: 50%;
+  background: var(--assistant-accent);
+  color: var(--assistant-page-bg);
+
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+
+.ai-assistant__send:hover:not(:disabled) {
+  background: var(--assistant-accent-hover);
+}
+
+.ai-assistant__send:focus-visible {
+  outline: 2px solid var(--assistant-accent);
+  outline-offset: 2px;
+}
+
+.ai-assistant__send:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* ---------- Inline dictation microphone ---------- */
+
+.ai-assistant__mic-button {
+  position: absolute;
+  right: 0.4rem;
+  top: 50%;
+  z-index: 6;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--assistant-muted);
+
+  transform: translateY(-50%);
+
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.ai-assistant__mic-button:hover {
+  background: var(--assistant-hover-bg);
+  color: var(--assistant-accent);
+}
+
+.ai-assistant__mic-button:focus-visible {
+  outline: 2px solid var(--assistant-accent);
+  outline-offset: 2px;
+}
+
+.ai-assistant__mic-button svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.ai-assistant__send svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.ai-assistant__unavailable {
+  padding: 1rem;
+  color: var(--assistant-text-muted);
+  font-size: 0.9rem;
+
+  text-align: center;
+}
+
+/* ---------- Mobile ---------- */
+
+@media (max-width: 600px) {
+  /* On a phone the panel pops out upper-left of the bubble (it is anchored
+     near the top of the screen), leaving the lower-right corner — and the
+     bubble — free for the thumb and the microphone popup. */
+  .ai-assistant__panel {
+    top: calc(0.75rem + env(safe-area-inset-top));
+    bottom: auto;
+    right: 0.5rem;
+    left: 0.5rem;
+    width: auto;
+    height: min(58dvh, 33rem);
+    transform-origin: bottom right;
+  }
+
+  .ai-assistant__button {
+    right: 1rem;
+    bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+
+  .ai-assistant__mic {
+    right: 1rem;
+    bottom: calc(1rem + 4rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---------- Motion and print ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-assistant__button,
+  .ai-assistant__panel,
+  .ai-assistant__mic,
+  .ai-assistant__button svg {
+    transition: none;
+  }
+
+  .ai-assistant__status--busy,
+  .ai-assistant__mic-icon {
+    animation: none;
+  }
+}
+
+/* ---------- Rendered Markdown inside messages ---------- */
+/* Messages rendered from Markdown (both sides of the conversation) switch
+   off the pre-wrap newline behavior and style the elements the recipe pages
+   emit: inline-code quantities (.quantity, filled by KaTeX), code, tables,
+   task lists, headings, and so on. */
+
+.ai-assistant__message--rendered {
+  white-space: normal;
+}
+
+.ai-assistant__message--rendered > :first-child {
+  margin-top: 0;
+}
+
+.ai-assistant__message--rendered > :last-child {
+  margin-bottom: 0;
+}
+
+.ai-assistant__message--rendered p {
+  margin: 0 0 0.5em;
+}
+
+.ai-assistant__message--rendered ul,
+.ai-assistant__message--rendered ol {
+  margin: 0 0 0.5em;
+  padding-left: 1.4em;
+}
+
+.ai-assistant__message--rendered li {
+  margin: 0.15em 0;
+}
+
+.ai-assistant__message--rendered li > ul,
+.ai-assistant__message--rendered li > ol {
+  margin-bottom: 0;
+}
+
+.ai-assistant__message--rendered h1,
+.ai-assistant__message--rendered h2,
+.ai-assistant__message--rendered h3,
+.ai-assistant__message--rendered h4,
+.ai-assistant__message--rendered h5,
+.ai-assistant__message--rendered h6 {
+  margin: 0.4em 0 0.3em;
+  font-size: 1.05em;
+  line-height: 1.3;
+}
+
+.ai-assistant__message--rendered h1 {
+  font-size: 1.2em;
+}
+
+.ai-assistant__message--rendered h2 {
+  font-size: 1.12em;
+}
+
+.ai-assistant__message--rendered code {
+  padding: 0.1em 0.35em;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+/* Quantity spans get their text from KaTeX; don't pad them like code. */
+.ai-assistant__message--rendered .quantity {
+  padding: 0;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.ai-assistant__message--rendered pre {
+  margin: 0 0 0.5em;
+  padding: 0.5em 0.75em;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  overflow-x: auto;
+}
+
+.ai-assistant__message--rendered pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.82em;
+}
+
+.ai-assistant__message--rendered blockquote {
+  margin: 0 0 0.5em;
+  padding: 0.15em 0 0.15em 0.75em;
+  border-left: 3px solid var(--assistant-border);
+  color: inherit;
+  opacity: 0.85;
+}
+
+.ai-assistant__message--rendered table {
+  margin: 0 0 0.5em;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+
+.ai-assistant__message--rendered th,
+.ai-assistant__message--rendered td {
+  padding: 0.25em 0.6em;
+  border: 1px solid var(--assistant-border);
+  text-align: left;
+}
+
+.ai-assistant__message--rendered hr {
+  margin: 0.6em 0;
+  border: none;
+  border-top: 1px solid var(--assistant-border);
+}
+
+.ai-assistant__message--rendered a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.ai-assistant__message--assistant a {
+  color: var(--assistant-accent);
+}
+
+.ai-assistant__message--rendered input[type="checkbox"] {
+  accent-color: var(--assistant-accent);
+  margin-right: 0.35em;
+}
+
+.ai-assistant__message--rendered .task-list {
+  list-style: none;
+  padding-left: 0.25em;
+}
+
+.ai-assistant__message--rendered .arithmatex {
+  font-size: 0.98em;
+}
+
+.ai-assistant__message--user .arithmatex,
+.ai-assistant__message--user code {
+  color: inherit;
+}
+
+@media print {
+  .ai-assistant {
+    display: none;
+  }
+}
