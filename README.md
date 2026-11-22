@@ -7,7 +7,7 @@ changing that app's client-visible behavior.
 
 ## Layout
 
-- `client/` — `ai-assistant.js` and `ai-assistant.css`. Self-contained; no build step, no runtime dependencies.
+- `ai-assistant.js` / `ai-assistant.css` at the repo root — the drop-in browser client. Self-contained; no build step, no runtime dependencies. Mounted as `assets/ai-assistant/` in hosts so the generated URLs (`/assets/ai-assistant/ai-assistant.js`) stay stable.
 - `server/` — the provider-agnostic Assistant Core: agent loop, Ollama adapter, pluggable tools, sanitized Markdown renderer, and a stdlib HTTP service. See `server/README.md`.
 
 ## Philosophy
@@ -32,6 +32,9 @@ changing that app's client-visible behavior.
 <script src="/assets/icons.js" defer></script>
 <script src="/assets/ai-assistant/ai-assistant.js" defer></script>
 ```
+
+The submodule is mounted at `assets/ai-assistant/` (or whatever path the host
+serves under that URL), so the two client files sit at the submodule root.
 
 Config may also be provided as `<script id="ai-assistant-config" type="application/json">{...}</script>`.
 When both are present, `window.AiAssistantConfig` wins. Nested objects are deep-merged with defaults.
