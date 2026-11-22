@@ -111,7 +111,7 @@ def keep_alive_seconds(value: object) -> int | None:
 
     try:
         minutes = int(str(value).strip(), 10)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     if minutes < 0:
         return -1

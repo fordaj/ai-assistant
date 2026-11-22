@@ -159,7 +159,7 @@ def _make_handler(adapter: HostAdapter) -> type[BaseHTTPRequestHandler]:
                     self._send_json(404, {"error": "Not found"})
             except _BadRequest as exc:
                 self._send_json(400, {"error": str(exc)})
-            except (BrokenPipeError, ConnectionResetError):
+            except BrokenPipeError, ConnectionResetError:
                 # The browser navigated away or closed the stream.
                 pass
             except Exception as exc:

@@ -22,13 +22,22 @@ changing that app's client-visible behavior.
 <script>
   window.AiAssistantConfig = {
     name: "House Assistant",
-    endpoints: { status: "/api/ai-status", assistant: "/api/ai-assistant",
-                 markdown: "/api/assistant-markdown", transcribe: "/api/transcribe" },
-    context: { contextId: "home/status", contextType: "dashboard", contextText: "...", capabilities: [] },
+    endpoints: {
+      status: "/api/ai-status",
+      assistant: "/api/ai-assistant",
+      markdown: "/api/assistant-markdown",
+      transcribe: "/api/transcribe",
+    },
+    context: {
+      contextId: "home/status",
+      contextType: "dashboard",
+      contextText: "...",
+      capabilities: [],
+    },
     features: { katex: false, quantities: false, dictation: false },
   };
 </script>
-<link rel="stylesheet" href="/assets/ai-assistant/ai-assistant.css">
+<link rel="stylesheet" href="/assets/ai-assistant/ai-assistant.css" />
 <script src="/assets/icons.js" defer></script>
 <script src="/assets/ai-assistant/ai-assistant.js" defer></script>
 ```
@@ -41,24 +50,24 @@ When both are present, `window.AiAssistantConfig` wins. Nested objects are deep-
 
 ### Configuration reference
 
-| Key | Default | Purpose |
-|---|---|---|
-| `endpoints.status` | `/api/ai-status` | Capability probe; the bubble is not rendered unless `configured === true`. |
-| `endpoints.assistant` | `/api/ai-assistant` | Chat request (SSE when `stream: true`). |
-| `endpoints.markdown` | `/api/assistant-markdown` | Server-side Markdown → sanitized HTML. Falls back to plain text on failure. |
-| `endpoints.transcribe` | `/api/transcribe` | Dictation upload. |
-| `icons.*` | `/assets/{ai,send,microphone,checkmark}.svg` | Icon URLs (requires `window.RecipeIcons.loadSvgIcon`). |
-| `katex.*` | `/assets/katex/dist/...` | Lazily loaded KaTeX assets. |
-| `name` | `"AI assistant"` | Assistant name; also the panel's accessible label. |
-| `labels.*` | RecipeServer strings | Bubble/title/close/intro/unavailable/placeholder/send labels. |
-| `accentColor` | `null` | Optional CSS color; sets `--assistant-accent` on the wrapper. |
-| `mount` | `null` | Element or selector to mount into; defaults to `document.body`. |
-| `context` | `null` | Generic `{contextId, contextType, contextText, capabilities}` payload. When `null`, the legacy behavior detects `#recipe-metadata` and derives `path` from the URL. |
-| `features.icons` | `true` | Inline SVG icons via `RecipeIcons`. |
-| `features.katex` | `true` | Lazy math rendering. |
-| `features.quantities` | `true` | `.quantity` typesetting via a global `RecipeScaler`. |
-| `features.dictation` | `true` | Microphone/long-press (still gated on HTTPS + server capability). |
-| `headers` | `{}` | Extra headers added to every API request. |
+| Key                    | Default                                      | Purpose                                                                                                                                                             |
+| ---------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `endpoints.status`     | `/api/ai-status`                             | Capability probe; the bubble is not rendered unless `configured === true`.                                                                                          |
+| `endpoints.assistant`  | `/api/ai-assistant`                          | Chat request (SSE when `stream: true`).                                                                                                                             |
+| `endpoints.markdown`   | `/api/assistant-markdown`                    | Server-side Markdown → sanitized HTML. Falls back to plain text on failure.                                                                                         |
+| `endpoints.transcribe` | `/api/transcribe`                            | Dictation upload.                                                                                                                                                   |
+| `icons.*`              | `/assets/{ai,send,microphone,checkmark}.svg` | Icon URLs (requires `window.RecipeIcons.loadSvgIcon`).                                                                                                              |
+| `katex.*`              | `/assets/katex/dist/...`                     | Lazily loaded KaTeX assets.                                                                                                                                         |
+| `name`                 | `"AI assistant"`                             | Assistant name; also the panel's accessible label.                                                                                                                  |
+| `labels.*`             | RecipeServer strings                         | Bubble/title/close/intro/unavailable/placeholder/send labels.                                                                                                       |
+| `accentColor`          | `null`                                       | Optional CSS color; sets `--assistant-accent` on the wrapper.                                                                                                       |
+| `mount`                | `null`                                       | Element or selector to mount into; defaults to `document.body`.                                                                                                     |
+| `context`              | `null`                                       | Generic `{contextId, contextType, contextText, capabilities}` payload. When `null`, the legacy behavior detects `#recipe-metadata` and derives `path` from the URL. |
+| `features.icons`       | `true`                                       | Inline SVG icons via `RecipeIcons`.                                                                                                                                 |
+| `features.katex`       | `true`                                       | Lazy math rendering.                                                                                                                                                |
+| `features.quantities`  | `true`                                       | `.quantity` typesetting via a global `RecipeScaler`.                                                                                                                |
+| `features.dictation`   | `true`                                       | Microphone/long-press (still gated on HTTPS + server capability).                                                                                                   |
+| `headers`              | `{}`                                         | Extra headers added to every API request.                                                                                                                           |
 
 ## Running the core service
 
