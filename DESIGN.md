@@ -60,8 +60,8 @@ The v1 code was substantially implemented; the failures were at the integration 
 └───────────┬──────────────────────────────────┬─────────────────────────────┘
             │ Ollama /api/chat, /api/tags      │ tool callback (RecipeServer)
             ▼                                  ▼
-      Ollama :11434                    POST /api/assistant/tools/call
-      whisper-native (optional)        (recipe logic stays in RecipeServer)
+      Ollama :11434                     POST /api/assistant/tools/call
+      (chat + audio models)             (recipe logic stays in RecipeServer)
 ```
 
 The core binds to loopback by default and is exposed on the LAN only via an explicit config setting or a trusted reverse proxy. Host identity comes from `Origin` matched against an allowlist in `assistant.toml`; the same allowlist drives CORS. Model names and provider endpoints are never sent to the browser.
@@ -83,8 +83,7 @@ ai-assistant/
 │   ├── history.py               # sanitize_history (in-memory only)
 │   ├── markdown.py              # sanitized renderer + injected rewriter
 │   ├── providers/
-│   │   ├── ollama.py            # chat + audio model STT
-│   │   └── whisper_http.py      # whisper-native whisper-server
+│   │   └── ollama.py            # chat + audio-model STT (v2's only provider)
 │   └── test/                    # contract + profile + SSE tests
 ├── config/assistant.example.toml
 ├── integrations/                # host snippets + check-host script + notes
@@ -203,11 +202,6 @@ request_timeout_seconds = 120
 temperature = 0.2
 num_predict = 8192
 
-[providers.whisper_http]
-base_url = "http://127.0.0.1:9017"    # whisper-native whisper-server
-request_timeout_seconds = 120
-# whisper-server binds one model per process; see Open Issues
-
 [hosts.recipe]
 origin = "https://recipes.lan"
 prompt = "prompts/recipe.md"
@@ -225,8 +219,8 @@ labels = { reload = "The recipe was updated", reloadAction = "Reload page" }
 origin = "http://homeboard.lan:8080"
 prompt = "prompts/homeboard.md"
 all_purpose_model = "llama3.1:8b"
-dictation_provider = "whisper_http"
-dictation_model = "ggml-base.bin"
+dictation_provider = "ollama"
+dictation_model = "hf.co/ggml-org/Qwen3-ASR-0.6B-GGUF:Q8_0"  # per-host override; any installed Ollama ASR model
 read_only = true
 capabilities = []
 features = { dictation = true, icons = false, katex = false, quantities = false }
@@ -242,6 +236,7 @@ features = { dictation = false }
 
 Rules:
 - Every model/provider value is resolved **server-side from the profile**. A browser cannot override it.
+- v2 ships exactly one provider, `ollama`, for both chat and dictation. `dictation_provider` remains in the schema only as the provider-seam key; other values are rejected during config validation.
 - `read_only = true` filters out any write capability in `ToolRegistry.for_capabilities` before the agent loop sees tools.
 - Profiles are loaded at startup; reload via restart (v2), with SIGHUP/file-watch deferred.
 
@@ -292,11 +287,9 @@ Component-scoped aliases with host-token + literal fallbacks, as in v1 (`--assis
 ## 7. Dictation design
 
 - **One controller** (`client/dictation.js`): `MediaRecorder`, preferred MIME list, 450 ms long press / 10 px tolerance, state pill (`preparing|recording|transcribing|complete|error`), blob POST. Used by the chat composer mic and by RecipeServer's search-field button.
-- **One endpoint** (`POST /api/ai/transcribe`): decode/normalize to 16 kHz mono WAV, dispatch to the profile's provider.
-- **Providers:**
-  - `ollama`: native `/api/chat` with an audio model (current RecipeServer default: Qwen3-ASR-0.6B GGUF), plus Qwen3-ASR envelope stripping.
-  - `whisper_http`: `whisper-native`'s `whisper-server` HTTP API with a per-profile ggml model file.
-  - `whisper_cli`: optional fallback (spawn `whisper-cli -m <model> -f <wav> -otxt`) — deferred unless needed.
+- **One endpoint** (`POST /api/ai/transcribe`): decode/normalize to 16 kHz mono WAV, then call the profile's Ollama audio model.
+- **Provider:** `ollama` only in v2, ported from RecipeServer's working `transcriber.py`: PyAV decode → 16 kHz mono WAV → base64 in `messages[].images` → native `/api/chat` with `think: false` → strip the Qwen3-ASR `language <name><asr_text>` envelope. Per-project model selection still works: each profile chooses its own `dictation_model` from the models installed on its Ollama endpoint.
+- **Not in v2:** `whisper-native` / `whisper-server` / `whisper-cli`. That repo is a standalone binary-packaging project with no wiring to the assistant; the stale `whisper_server` bytecode in RecipeServer's `__pycache__` is evidence of an engine that was removed when Ollama/Qwen3-ASR replaced it. The provider seam remains in the code, so a non-Ollama STT provider can be added later without touching the client contract.
 - **Gating:** mic is shown only when status says `dictation.enabled && available`, the page is a secure context (HTTPS or loopback), and `MediaRecorder`/`getUserMedia` exist. The core treats `X-Forwarded-Proto` as trustworthy only from `trusted_proxies` — fixes the v1 spoofing hole.
 - **Trailing-punctuation behaviour** (RecipeServer strips a trailing period from dictated search queries) becomes a configurable client-side post-processor, not a hard-coded rule.
 
@@ -365,7 +358,7 @@ Because D2 keeps submodules, these are required, not optional:
 | Stage | Work | Done when |
 |---|---|---|
 | 1 | Contract v2 in shared repo: generic states, `effects`, version route, CORS/OPTIONS, Python 3.11+ syntax, stale docs corrected, tests pass | Contract tests replay headers/SSE/effects/CORS; no recipe-named states in shared code |
-| 2 | Runnable core service: `assistant.toml`, profiles, both STT providers, history sanitizer, tool callback | Core runs standalone; two profiles switch models; status reflects per-host config |
+| 2 | Runnable core service: `assistant.toml`, profiles, Ollama STT with per-host models, history sanitizer, tool callback | Core runs standalone; two profiles switch chat/ASR models; status reflects per-host config |
 | 3 | Client generalization: config-driven endpoints/labels, one dictation controller, sessionStorage history, error state, public API | RecipeServer's `speech-button.js` delegates to shared controller; no `RecipeIcons`/`RecipeScaler` hard dependency |
 | 4 | **BackupManager onboarding** (D6): submodule + two tags + context hook + build exclusion | Go binary builds from a fresh non-recursive clone with a clear error; dashboard shows assistant; status uses backup profile; no Python in host process |
 | 5 | RecipeServer migration behind a flag: keep prompt/tools/auth, remove duplicated legacy agent loop, point client at core, add tool callback endpoint | Existing assistant test suite passes; zero client-visible regression; write tools still work |
@@ -376,7 +369,7 @@ Because D2 keeps submodules, these are required, not optional:
 
 ## 13. Testing strategy
 
-- **Shared repo:** profile parsing/validation; CORS allowlist and preflight; SSE header/event order; non-streaming result; history sanitizing; tool read-only filtering and callback; Markdown sanitizer; effect dispatch; dictation provider selection; version endpoint.
+- **Shared repo:** profile parsing/validation; CORS allowlist and preflight; SSE header/event order; non-streaming result; history sanitizing; tool read-only filtering and callback; Markdown sanitizer; effect dispatch; per-host dictation model selection; version endpoint.
 - **Host smoke tests:** page loads client, status is reachable, correct profile/model reported, history isolated between two `contextId`s, build includes only browser assets, submodule pin matches tag.
 - **RecipeServer parity:** existing `test_ai_assistant.py`, `test/e2e/test_ai_assistant.py`, and `test_assistant_markdown.py` remain the safety net; run before and after the client swap.
 - **BackupManager proof:** no Python runtime in the host; assistant works from the Go binary.
@@ -387,7 +380,7 @@ Because D2 keeps submodules, these are required, not optional:
 
 1. **Root-vs-`client/` asset paths.** Pinned v1 consumers link to `/assets/ai-assistant/ai-assistant.js`; decide between compatibility wrappers at the repo root or a one-time coordinated pin bump.
 2. **`effects` migration.** Confirm RecipeServer accepts `effects` instead of `edited`/`open`, or keep a compatibility translation layer in its profile for one release.
-3. **whisper-server model switching.** Upstream `whisper-server` binds one model per process. Per-profile `dictation_model` needs either one process per model, a per-request `whisper-cli` invocation, or a small wrapper that selects the binary/model. Decide after measuring latency.
+3. **STT model availability.** At status time, probe that each profile's `dictation_model` exists on its Ollama endpoint and surface a clear "pull this model" message, mirroring RecipeServer's 404 handling.
 4. **Go `//go:embed` with submodules.** Verify fresh-clone behaviour and make the failure explicit in the build script.
 5. **Client file count.** `dictation.js` can be a third file or inlined into `ai-assistant.js`. Inlining keeps the "two files" integration promise; a separate file is cleaner. Pick one.
 6. **Auth forwarding.** Decide exact header name and whether v1 RecipeServer requires the service token when OIDC is enabled.
