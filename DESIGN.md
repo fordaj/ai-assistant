@@ -386,3 +386,4 @@ Because D2 keeps submodules, these are required:
 5. **Auth forwarding.** Decide exact header name and whether RecipeServer requires the service token when OIDC is enabled.
 6. **Rate limiting / abuse.** LAN-only for v2; revisit before any internet exposure.
 7. **Config reload.** Restart-only; SIGHUP/file-watch deferred.
+8. **Runtime dependencies per host.** Each core process needs Python 3.11+ with `markdown`, `pymdown-extensions`, `beautifulsoup4`, and an audio decoder (`PyAV`, as RecipeServer already uses, or `ffmpeg`). Decide whether each host installs into its own environment or all cores share one venv; the Go hosts currently have a Python 3.14 venv that is tooling-only.
