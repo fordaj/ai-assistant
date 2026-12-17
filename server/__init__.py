@@ -1,7 +1,7 @@
 """Provider-agnostic Assistant Core.
 
 A host app supplies configuration, tools, and context through a small adapter;
-this package supplies the agent loop, Ollama plumbing, SSE contract, and the
+this package supplies the agent loop, OpenAI-compatible model plumbing, SSE contract, and the
 sanitized chat-Markdown renderer. There are no imports from, or dependencies on,
 any particular host application.
 
@@ -35,7 +35,7 @@ from .contract import (
 )
 from .core import MAX_TOOL_ROUNDS, run_assistant
 from .markdown import MAX_RENDER_CHARS, render_chat_markdown
-from .ollama import (
+from .openai import (
     ERROR_BODY_READ_BYTES,
     MAX_MODEL_RESPONSE_BYTES,
     MAX_MODEL_TOKENS,
@@ -46,12 +46,10 @@ from .ollama import (
     ModelUnavailable,
     chat,
     is_available,
-    keep_alive_seconds,
     list_models,
-    normalize_ollama_base_url,
-    ollama_chat_url,
-    ollama_ps_url,
-    ollama_tags_url,
+    normalize_openai_base_url,
+    openai_chat_url,
+    openai_models_url,
     resolve_model_name,
     status,
 )
@@ -88,12 +86,10 @@ __all__ = [
     "chat",
     "create_server",
     "is_available",
-    "keep_alive_seconds",
     "list_models",
-    "normalize_ollama_base_url",
-    "ollama_chat_url",
-    "ollama_ps_url",
-    "ollama_tags_url",
+    "normalize_openai_base_url",
+    "openai_chat_url",
+    "openai_models_url",
     "render_chat_markdown",
     "resolve_model_name",
     "run_assistant",

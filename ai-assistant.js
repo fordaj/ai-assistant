@@ -54,7 +54,7 @@
         "Ask about this recipe, or request a change — e.g. “Adjust the recipe to use half as much salt.”",
       introIndex: "Ask anything — e.g. “How many tablespoons are in a cup?”",
       unavailable:
-        "The local AI model is not available right now. Check the configuration and that Ollama is running.",
+        "The local AI model is not available right now. Check the configuration and that the model server (llama.cpp) is running.",
       placeholderRecipe: "Ask anything, or request a change to this recipe…",
       placeholderIndex: "Ask anything…",
       message: "Message the assistant",
@@ -145,7 +145,7 @@
   // Give the browser a moment to show the assistant's reply before the
   // open_recipe redirect navigates the page away.
   const OPEN_REDIRECT_DELAY_MS = 1200;
-  // Keep the conversation short enough that Ollama gets a stable prompt.
+  // Keep the conversation short enough that the model server gets a stable prompt.
   // The server enforces its own limits as well.
   const MAX_HISTORY_MESSAGES = 20;
   const MAX_MESSAGE_CHARS = 4000;

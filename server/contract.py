@@ -47,17 +47,14 @@ class AssistantConfig:
     A host re-reads ``prompt_text`` (and, if applicable, ``read_only``) before
     every call so live edits to its configuration take effect immediately.
 
-    ``endpoint`` is the Ollama base URL (an ``/v1`` suffix is tolerated);
-    ``model`` may be empty, in which case the core asks the server for its first
-    installed model. ``keep_alive`` is in *minutes*: ``-1`` keeps the model
-    loaded forever, ``0`` unloads it immediately, a positive number keeps it
-    loaded that long. ``read_only`` removes every write-capable tool from the
+    ``endpoint`` is the OpenAI-compatible base URL (a ``/v1`` suffix is
+    tolerated); ``model`` may be empty, in which case the core asks the server
+    for its first served model. ``read_only`` removes every write-capable tool from the
     request. ``model_timeout_seconds`` bounds a single model request.
     """
 
     endpoint: str = ""
     model: str = ""
-    keep_alive: int | str = 0
     prompt_text: str = ""
     read_only: bool = False
     model_timeout_seconds: float = 120

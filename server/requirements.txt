@@ -1,5 +1,5 @@
 # Optional host dependencies for the sanitized Markdown renderer.
-# The core, Ollama adapter, tool registry, and HTTP service need only the stdlib.
+# The core, OpenAI adapter, tool registry, and HTTP service need only the stdlib.
 markdown>=3.5
 pymdown-extensions>=10.0
 beautifulsoup4>=4.12

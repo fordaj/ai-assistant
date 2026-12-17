@@ -1,9 +1,13 @@
-"""Ollama provider adapter.
+"""OpenAI-compatible provider adapter.
 
-This is the only module that talks to a model server. It uses Ollama's native
-``/api/chat``, ``/api/ps``, and ``/api/tags`` routes with the standard library
-``urllib``; an OpenAI-style ``/v1`` suffix on a configured endpoint is stripped
-so existing configurations keep working.
+This is the only module that talks to a model server. It uses the OpenAI
+chat-completions shape (``POST /v1/chat/completions`` and ``GET /v1/models``)
+against a llama.cpp ``llama-server`` (or any other OpenAI-compatible server)
+with the standard library ``urllib``. A configured endpoint may be a bare
+base URL, carry a ``/v1`` suffix, or point at a full route URL; all are
+normalized to the server base. Legacy Ollama-era route suffixes
+(``/api/chat`` and friends) are also stripped so a pre-migration configured
+endpoint keeps normalizing to the same server instead of failing.
 
 Every failure is reported as one of two exceptions:
 
@@ -38,9 +42,8 @@ ERROR_BODY_READ_BYTES = 2000
 
 USER_AGENT = "ai-assistant/0.1.0"
 
-OLLAMA_CHAT_PATH = "/api/chat"
-OLLAMA_PS_PATH = "/api/ps"
-OLLAMA_TAGS_PATH = "/api/tags"
+OPENAI_CHAT_PATH = "/v1/chat/completions"
+OPENAI_MODELS_PATH = "/v1/models"
 
 
 class ModelUnavailable(RuntimeError):
@@ -48,18 +51,22 @@ class ModelUnavailable(RuntimeError):
 
 
 class ModelRequestError(RuntimeError):
-    """The model endpoint returned an error or unusable response."""
+    """The model endpoint returned an error or an unusable response."""
 
 
 # Best-effort probes never crash a request: any of these means "unavailable".
 MODEL_PROBE_ERRORS = (HTTPError, URLError, OSError, ValueError, ModelRequestError, json.JSONDecodeError)
 
 
-# Endpoint suffixes pointing at a specific Ollama (or OpenAI-compatible) route.
-# Stripping them leaves the base URL of the Ollama server.
-_OLLAMA_ENDPOINT_SUFFIXES = (
+# Endpoint suffixes pointing at a specific route. Stripping them leaves the
+# base URL of the server. The ``/api/...`` forms are legacy Ollama-era shapes,
+# accepted so a pre-migration configuration value still normalizes to the
+# same server base instead of failing validation.
+_OPENAI_ENDPOINT_SUFFIXES = (
     "/v1/chat/completions",
     "/chat/completions",
+    "/v1/models",
+    "/models",
     "/api/chat",
     "/api/ps",
     "/api/tags",
@@ -68,8 +75,8 @@ _OLLAMA_ENDPOINT_SUFFIXES = (
 )
 
 
-def normalize_ollama_base_url(endpoint: str) -> str:
-    """Return the Ollama server base URL for a configured endpoint."""
+def normalize_openai_base_url(endpoint: str) -> str:
+    """Return the model server base URL for a configured endpoint."""
 
     endpoint = (endpoint or "").strip()
     if not endpoint:
@@ -81,41 +88,19 @@ def normalize_ollama_base_url(endpoint: str) -> str:
 
     base = endpoint.rstrip("/")
     path = parsed.path.rstrip("/")
-    for suffix in _OLLAMA_ENDPOINT_SUFFIXES:
+    for suffix in _OPENAI_ENDPOINT_SUFFIXES:
         if path.endswith(suffix):
             base = base[: -len(suffix)].rstrip("/")
             break
     return base
 
 
-def ollama_chat_url(endpoint: str) -> str:
-    return f"{normalize_ollama_base_url(endpoint)}{OLLAMA_CHAT_PATH}"
+def openai_chat_url(endpoint: str) -> str:
+    return f"{normalize_openai_base_url(endpoint)}{OPENAI_CHAT_PATH}"
 
 
-def ollama_ps_url(endpoint: str) -> str:
-    return f"{normalize_ollama_base_url(endpoint)}{OLLAMA_PS_PATH}"
-
-
-def ollama_tags_url(endpoint: str) -> str:
-    return f"{normalize_ollama_base_url(endpoint)}{OLLAMA_TAGS_PATH}"
-
-
-def keep_alive_seconds(value: object) -> int | None:
-    """Map configured minutes-before-unload to Ollama's ``keep_alive`` seconds.
-
-    ``-1`` keeps the model loaded forever, ``0`` unloads it immediately, and a
-    positive number keeps it loaded for that many minutes. Blank or unparseable
-    values return ``None`` so the option is omitted and Ollama applies its own
-    default.
-    """
-
-    try:
-        minutes = int(str(value).strip(), 10)
-    except TypeError, ValueError:
-        return None
-    if minutes < 0:
-        return -1
-    return minutes * 60
+def openai_models_url(endpoint: str) -> str:
+    return f"{normalize_openai_base_url(endpoint)}{OPENAI_MODELS_PATH}"
 
 
 def _read_response(response: Any, limit: int) -> bytes:
@@ -175,21 +160,11 @@ def _fetch_model_names(url: str, *, name_keys: tuple[str, ...], timeout: float) 
 
 
 def list_models(endpoint: str, timeout: float = AVAILABILITY_TIMEOUT_SECONDS) -> list[str]:
-    """Return the installed model names reported by ``/api/tags``."""
+    """Return the model names reported by ``GET /v1/models``."""
 
     return _fetch_model_names(
-        ollama_tags_url(endpoint),
+        openai_models_url(endpoint),
         name_keys=("id", "name", "model"),
-        timeout=timeout,
-    )
-
-
-def loaded_model_names(endpoint: str, timeout: float = AVAILABILITY_TIMEOUT_SECONDS) -> list[str]:
-    """Return the names of the models currently loaded in memory."""
-
-    return _fetch_model_names(
-        ollama_ps_url(endpoint),
-        name_keys=("name", "model"),
         timeout=timeout,
     )
 
@@ -210,7 +185,7 @@ def is_available(endpoint: str, timeout: float = AVAILABILITY_TIMEOUT_SECONDS) -
 
 
 def resolve_model_name(endpoint: str, configured_name: str = "") -> str:
-    """Use the configured name, or auto-select the first installed model."""
+    """Use the configured name, or auto-select the first served model."""
 
     configured_name = configured_name.strip()
     if configured_name:
@@ -222,33 +197,40 @@ def resolve_model_name(endpoint: str, configured_name: str = "") -> str:
     return models[0] if models else ""
 
 
-def _duration_seconds(payload: dict[str, Any], key: str) -> float | None:
-    value = payload.get(key)
+def _int_or_none(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _ms_seconds(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
         return None
-    return value / 1_000_000_000
+    return value / 1000.0
 
 
-def _metrics_from_ollama_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Normalize Ollama's nanosecond timings into display-friendly metrics."""
+def _metrics_from_openai_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Normalize OpenAI ``usage`` (and llama.cpp ``timings``) for display."""
 
-    load_seconds = _duration_seconds(payload, "load_duration")
-    generation_seconds = _duration_seconds(payload, "eval_duration")
-    total_seconds = _duration_seconds(payload, "total_duration")
-    prompt_seconds = _duration_seconds(payload, "prompt_eval_duration")
-    token_count = payload.get("eval_count")
-    prompt_token_count = payload.get("prompt_eval_count")
+    usage = payload.get("usage")
+    if not isinstance(usage, dict):
+        usage = {}
+    timings = payload.get("timings")
+    if not isinstance(timings, dict):
+        timings = {}
+    generation_seconds = _ms_seconds(timings.get("predicted_ms"))
+    prompt_seconds = _ms_seconds(timings.get("prompt_ms"))
+    token_count = _int_or_none(usage.get("completion_tokens"))
+    prompt_token_count = _int_or_none(usage.get("prompt_tokens"))
 
     metrics: dict[str, Any] = {}
-    if load_seconds is not None:
-        metrics["model_load_seconds"] = round(load_seconds, 3)
     if generation_seconds is not None:
         metrics["generation_seconds"] = round(generation_seconds, 3)
-    if total_seconds is not None:
-        metrics["total_seconds"] = round(total_seconds, 3)
-    if isinstance(token_count, int) and not isinstance(token_count, bool):
+    if prompt_seconds is not None:
+        metrics["prompt_seconds"] = round(prompt_seconds, 3)
+    if token_count is not None:
         metrics["token_count"] = token_count
-    if isinstance(prompt_token_count, int) and not isinstance(prompt_token_count, bool):
+    if prompt_token_count is not None:
         metrics["prompt_token_count"] = prompt_token_count
     if token_count and generation_seconds:
         metrics["tokens_per_second"] = round(token_count / generation_seconds, 2)
@@ -262,13 +244,15 @@ def chat(
     messages: Sequence[dict[str, Any]],
     tools: Sequence[dict[str, Any]] | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Send one non-streaming native chat request.
+    """Send one non-streaming OpenAI chat-completions request.
 
-    Returns ``(message_dict, metrics_dict)``. ``tools`` is an Ollama/OpenAI-style
-    tool-definition list (see ``ToolRegistry.as_openai_tools``) or ``None``.
+    Returns ``(message_dict, metrics_dict)`` where ``message_dict`` is the
+    OpenAI assistant message (``content`` plus any ``tool_calls``). ``tools``
+    is a list of OpenAI-shaped tool definitions (see
+    ``ToolRegistry.as_openai_tools``) or ``None``.
     """
 
-    chat_url = ollama_chat_url(config.endpoint)
+    chat_url = openai_chat_url(config.endpoint)
     model_name = resolve_model_name(config.endpoint, config.model)
     if not model_name:
         raise ModelUnavailable("Could not determine a model name; configure a model for the assistant.")
@@ -277,11 +261,9 @@ def chat(
         "model": model_name,
         "messages": list(messages),
         "stream": False,
-        "options": {"temperature": MODEL_TEMPERATURE, "num_predict": MAX_MODEL_TOKENS},
+        "temperature": MODEL_TEMPERATURE,
+        "max_tokens": MAX_MODEL_TOKENS,
     }
-    keep_alive = keep_alive_seconds(config.keep_alive)
-    if keep_alive is not None:
-        payload["keep_alive"] = keep_alive  # Seconds; negative = never unload.
     if tools:
         payload["tools"] = list(tools)
 
@@ -299,7 +281,7 @@ def chat(
     try:
         response = urlopen(request, timeout=config.model_timeout_seconds)
     except HTTPError as exc:
-        # Surface the body: Ollama uses it to say things like "does not support tools".
+        # Surface the body: servers use it to say things like "does not support tools".
         with exc:
             details = exc.read(ERROR_BODY_READ_BYTES).decode("utf-8", errors="replace").strip()
         message = f"Model request failed (HTTP {exc.code})"
@@ -323,12 +305,16 @@ def chat(
         raise ModelRequestError("The model returned an invalid response")
     error = answer.get("error")
     if error:
-        raise ModelRequestError(f"The model returned an error: {error}")
+        detail = error.get("message") if isinstance(error, dict) else error
+        raise ModelRequestError(f"The model returned an error: {detail}")
 
-    message = answer.get("message")
+    choices = answer.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ModelRequestError("The model returned a response without a choice")
+    message = choices[0].get("message")
     if not isinstance(message, dict):
         raise ModelRequestError("The model returned a response without a message")
-    return message, _metrics_from_ollama_payload(answer)
+    return message, _metrics_from_openai_payload(answer)
 
 
 def status(config: AssistantConfig) -> dict[str, Any]:

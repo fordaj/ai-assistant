@@ -5,7 +5,7 @@
 ### Added (server core)
 
 - `server/contract.py`: contract constants, message/history sanitization, `AssistantConfig`, `Context.from_payload()`.
-- `server/ollama.py`: native Ollama provider adapter with status, model discovery, metrics, and keep-alive handling.
+- `server/openai.py`: OpenAI-compatible (llama.cpp) provider adapter with status, model discovery, and metrics (renamed from `ollama.py`; endpoints configured in the Ollama era still normalize, and an Ollama server's own OpenAI-compatible route also works).
 - `server/tools.py`: host-supplied tool registry with read-only capability filtering.
 - `server/markdown.py`: sanitized chat Markdown renderer with an injectable quantity rewriter.
 - `server/core.py`: provider-agnostic agent loop (10 rounds, tool retries, no-tools fallback).

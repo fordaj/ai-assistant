@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 
 from .contract import EVENT_ERROR, EVENT_RESULT, STATUS_ERROR, AssistantConfig, Context
 from .core import run_assistant
-from .ollama import ModelRequestError, ModelUnavailable, status as model_status
+from .openai import ModelRequestError, ModelUnavailable, status as model_status
 from .tools import ToolRegistry
 
 

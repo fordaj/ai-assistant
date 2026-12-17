@@ -8,7 +8,7 @@ changing that app's client-visible behavior.
 ## Layout
 
 - `ai-assistant.js` / `ai-assistant.css` at the repo root — the drop-in browser client. Self-contained; no build step, no runtime dependencies. Mounted as `assets/ai-assistant/` in hosts so the generated URLs (`/assets/ai-assistant/ai-assistant.js`) stay stable.
-- `server/` — the provider-agnostic Assistant Core: agent loop, Ollama adapter, pluggable tools, sanitized Markdown renderer, and a stdlib HTTP service. See `server/README.md`.
+- `server/` — the provider-agnostic Assistant Core: agent loop, OpenAI-compatible (llama.cpp) adapter, pluggable tools, sanitized Markdown renderer, and a stdlib HTTP service. See `server/README.md`.
 
 ## Philosophy
 

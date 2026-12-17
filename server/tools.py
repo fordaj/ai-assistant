@@ -31,7 +31,7 @@ ToolHandler = Callable[[dict[str, Any], Context, dict[str, Any], EmitStatus], di
 
 @dataclass(init=False)
 class Tool:
-    """One native Ollama function tool, bound to a host handler.
+    """One function tool, bound to a host handler.
 
     Keyword construction is preferred. Both positional orders
     ``Tool(name, description, parameters, handler, write)`` and
@@ -65,7 +65,7 @@ class Tool:
         self.write = bool(write)
 
     def definition(self) -> dict[str, Any]:
-        """Return the native Ollama tool definition for the model."""
+        """Return the OpenAI-shaped tool definition for the model."""
 
         return {
             "type": "function",
@@ -103,7 +103,7 @@ class ToolRegistry:
         return ToolRegistry(tool for tool in self.tools if not tool.write)
 
     def as_openai_tools(self) -> list[dict[str, Any]]:
-        """Return the tool definitions Ollama's native ``/api/chat`` expects."""
+        """Return the OpenAI tool definitions for ``/v1/chat/completions``."""
 
         return [tool.definition() for tool in self.tools]
 

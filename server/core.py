@@ -26,7 +26,7 @@ from .contract import (
     sanitize_history,
     sanitize_message,
 )
-from .ollama import ModelRequestError, ModelUnavailable, chat as ollama_chat
+from .openai import ModelRequestError, ModelUnavailable, chat as openai_chat
 from .tools import ToolRegistry
 
 # Hard cap on the agent loop so a model stuck emitting tool calls cannot spin
@@ -73,9 +73,10 @@ def _context_section(context: Context | None) -> str:
 
 
 def _parse_tool_calls(message: dict[str, Any]) -> list[dict[str, Any]]:
-    """Normalize Ollama's tool_calls into ``(name, arguments)`` pairs.
+    """Normalize a message's ``tool_calls`` into ``(name, arguments)`` pairs.
 
-    Older servers send arguments as a JSON string; newer ones send an object.
+    Servers send arguments as a JSON string (OpenAI style); an object is also
+    accepted from servers with a legacy object shape.
     Unparsable arguments are reported back to the model as an error result
     instead of crashing the loop.
     """
@@ -95,17 +96,18 @@ def _parse_tool_calls(message: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(name, str) or not name.strip():
             continue
 
+        call_id = call.get("id") if isinstance(call.get("id"), str) else ""
         arguments = function.get("arguments")
         if isinstance(arguments, str):
             raw = arguments
             try:
                 arguments = json.loads(arguments) if arguments.strip() else {}
             except json.JSONDecodeError:
-                parsed.append({"name": name.strip(), "arguments": None, "raw_arguments": raw})
+                parsed.append({"id": call_id, "name": name.strip(), "arguments": None, "raw_arguments": raw})
                 continue
         if not isinstance(arguments, dict):
             arguments = {}
-        parsed.append({"name": name.strip(), "arguments": arguments})
+        parsed.append({"id": call_id, "name": name.strip(), "arguments": arguments})
     return parsed
 
 
@@ -153,14 +155,14 @@ def run_assistant(
     for _ in range(MAX_TOOL_ROUNDS):
         _emit_status(emit, STATUS_THINKING, "Thinking…")
         try:
-            message_payload, metrics = ollama_chat(config, messages, definitions or None)
+            message_payload, metrics = openai_chat(config, messages, definitions or None)
         except ModelRequestError as exc:
             if definitions and _tools_not_supported(exc):
                 # Degrade gracefully: answer without function tools instead of
                 # failing outright. The model can no longer call host tools.
                 definitions = None
                 _emit_status(emit, STATUS_THINKING, "This model has no tool support; answering in plain text…")
-                message_payload, metrics = ollama_chat(config, messages, None)
+                message_payload, metrics = openai_chat(config, messages, None)
             else:
                 raise
 
@@ -185,7 +187,7 @@ def run_assistant(
             return result
 
         # Echo the tool-calling message back, then run the tools and append
-        # each result as a plain tool message (Ollama's native shape).
+        # each result as an OpenAI tool message keyed by the call id.
         content = message_payload.get("content")
         messages.append(
             {
@@ -216,6 +218,6 @@ def run_assistant(
             if isinstance(opened, dict):
                 state["open"] = opened
 
-            messages.append({"role": "tool", "content": json.dumps(tool_result, default=str)})
+            messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": json.dumps(tool_result, default=str)})
 
     raise ModelRequestError("The assistant kept calling tools without producing an answer. Try a simpler request, or a different model.")

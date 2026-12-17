@@ -1,6 +1,6 @@
 """Unit tests for the Assistant Core using only stdlib + unittest.
 
-A fake Ollama server replays scripted chat responses; a second fake server
+A fake OpenAI-compatible server replays scripted chat responses; a second fake server
 hosts the contract service. No host application, pytest, or network access is
 required.
 """
@@ -30,7 +30,7 @@ from server.contract import (
 )
 from server.core import run_assistant
 from server.markdown import render_chat_markdown
-from server.ollama import ModelRequestError
+from server.openai import ModelRequestError
 from server.service import create_server
 from server.tools import Tool, ToolRegistry
 
@@ -44,13 +44,13 @@ except ImportError:
     HAVE_MARKDOWN_DEPS = False
 
 
-class _OllamaHandler(BaseHTTPRequestHandler):
-    """A scripted stand-in for Ollama's native API."""
+class _FakeModelHandler(BaseHTTPRequestHandler):
+    """A scripted stand-in for an OpenAI-compatible chat API (llama.cpp style)."""
 
     responses: list[tuple[int, object]] = []
     requests: list[dict] = []
-    tags_status = 200
-    tags_body: object = {"models": [{"name": "test-model"}]}
+    models_status = 200
+    models_body: object = {"data": [{"id": "test-model"}]}
 
     def log_message(self, fmt: str, *args: object) -> None:
         pass
@@ -64,13 +64,13 @@ class _OllamaHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:
-        if urlsplit(self.path).path == "/api/tags":
-            self._send(type(self).tags_status, type(self).tags_body)
+        if urlsplit(self.path).path == "/v1/models":
+            self._send(type(self).models_status, type(self).models_body)
         else:
             self._send(404, {"error": "not found"})
 
     def do_POST(self) -> None:
-        if urlsplit(self.path).path != "/api/chat":
+        if urlsplit(self.path).path != "/v1/chat/completions":
             self._send(404, {"error": "not found"})
             return
         length = int(self.headers.get("Content-Length") or "0")
@@ -114,10 +114,9 @@ class _Adapter:
 
 def _reply(text: str) -> dict:
     return {
-        "message": {"role": "assistant", "content": text},
-        "eval_count": 5,
-        "eval_duration": 1_000_000_000,
-        "total_duration": 2_000_000_000,
+        "choices": [{"message": {"role": "assistant", "content": text}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+        "timings": {"prompt_ms": 500, "predicted_ms": 1000},
     }
 
 
@@ -142,20 +141,19 @@ def _post_json(url: str, payload: dict) -> tuple[int, bytes]:
 
 class AssistantCoreTest(unittest.TestCase):
     def setUp(self) -> None:
-        _OllamaHandler.responses = []
-        _OllamaHandler.requests = []
-        _OllamaHandler.tags_status = 200
-        _OllamaHandler.tags_body = {"models": [{"name": "test-model"}]}
+        _FakeModelHandler.responses = []
+        _FakeModelHandler.requests = []
+        _FakeModelHandler.models_status = 200
+        _FakeModelHandler.models_body = {"data": [{"id": "test-model"}]}
 
-        self.ollama = ThreadingHTTPServer(("127.0.0.1", 0), _OllamaHandler)
-        self.ollama_thread = threading.Thread(target=self.ollama.serve_forever, daemon=True)
-        self.ollama_thread.start()
-        self.ollama_url = f"http://127.0.0.1:{self.ollama.server_address[1]}"
+        self.model_server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeModelHandler)
+        self.model_thread = threading.Thread(target=self.model_server.serve_forever, daemon=True)
+        self.model_thread.start()
+        self.model_url = f"http://127.0.0.1:{self.model_server.server_address[1]}"
 
         self.config = AssistantConfig(
-            endpoint=self.ollama_url,
+            endpoint=self.model_url,
             model="test-model",
-            keep_alive=0,
             prompt_text="You are a helpful assistant.",
             model_timeout_seconds=5,
         )
@@ -167,14 +165,14 @@ class AssistantCoreTest(unittest.TestCase):
         self.service_url = f"http://127.0.0.1:{self.service.server_address[1]}"
 
     def tearDown(self) -> None:
-        for server in (self.service, self.ollama):
+        for server in (self.service, self.model_server):
             server.shutdown()
             server.server_close()
-        for thread in (self.service_thread, self.ollama_thread):
+        for thread in (self.service_thread, self.model_thread):
             thread.join(timeout=3)
 
     def script(self, *responses: tuple[int, object]) -> None:
-        _OllamaHandler.responses.extend(responses)
+        _FakeModelHandler.responses.extend(responses)
 
     # ----- result shape and SSE order ---------------------------------------
 
@@ -265,10 +263,15 @@ class AssistantCoreTest(unittest.TestCase):
             (
                 200,
                 {
-                    "message": {
-                        "role": "assistant",
-                        "tool_calls": [{"function": {"name": "lookup", "arguments": '{"q": "x"}'}}],
-                    }
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [{"id": "call_lookup", "type": "function", "function": {"name": "lookup", "arguments": '{"q": "x"}'}}],
+                            }
+                        }
+                    ]
                 },
             ),
             (200, _reply("Found it.")),
@@ -286,7 +289,7 @@ class AssistantCoreTest(unittest.TestCase):
         self.assertFalse(result["edited"])
         self.assertEqual(calls, [{"arguments": {"q": "x"}, "context_id": "home/status"}])
 
-        requests = list(_OllamaHandler.requests)
+        requests = list(_FakeModelHandler.requests)
         self.assertEqual(len(requests), 2)
         self.assertEqual([tool["function"]["name"] for tool in requests[0]["tools"]], ["lookup", "update"])
         assistant_message, tool_message = requests[1]["messages"][-2:]
@@ -300,16 +303,16 @@ class AssistantCoreTest(unittest.TestCase):
         )
 
         # A successful write tool marks the reply as edited.
-        _OllamaHandler.requests.clear()
+        _FakeModelHandler.requests.clear()
         self.script(
-            (200, {"message": {"role": "assistant", "tool_calls": [{"function": {"name": "update", "arguments": {}}}]}}),
+            (200, {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{"id": "call_update", "type": "function", "function": {"name": "update", "arguments": "{}"}}]}}]}),
             (200, _reply("Done.")),
         )
         result = run_assistant(self.config, "Do it", [], Context(), tools)
         self.assertTrue(result["edited"])
 
         # read_only removes every write tool from the definitions.
-        _OllamaHandler.requests.clear()
+        _FakeModelHandler.requests.clear()
         self.script((200, _reply("Read-only answer.")))
         read_only_config = AssistantConfig(
             endpoint=self.config.endpoint,
@@ -321,7 +324,7 @@ class AssistantCoreTest(unittest.TestCase):
         result = run_assistant(read_only_config, "Hi", [], Context(), tools)
         self.assertEqual(result["reply"], "Read-only answer.")
         self.assertEqual(
-            [tool["function"]["name"] for tool in _OllamaHandler.requests[-1]["tools"]],
+            [tool["function"]["name"] for tool in _FakeModelHandler.requests[-1]["tools"]],
             ["lookup"],
         )
 
@@ -341,14 +344,14 @@ class AssistantCoreTest(unittest.TestCase):
             model_timeout_seconds=5,
         )
         self.script(
-            (200, {"message": {"role": "assistant", "tool_calls": [{"function": {"name": "update", "arguments": {}}}]}}),
+            (200, {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{"id": "call_update", "type": "function", "function": {"name": "update", "arguments": "{}"}}]}}]}),
             (200, _reply("Understood.")),
         )
         result = run_assistant(read_only_config, "Do it", [], Context(), tools)
 
         self.assertEqual(calls, ["update"])
         self.assertFalse(result["edited"])
-        self.assertIn("Editing is only available", json.loads(_OllamaHandler.requests[-1]["messages"][-1]["content"])["error"])
+        self.assertIn("Editing is only available", json.loads(_FakeModelHandler.requests[-1]["messages"][-1]["content"])["error"])
 
     # ----- status -------------------------------------------------------------
 
@@ -371,7 +374,7 @@ class AssistantCoreTest(unittest.TestCase):
         self.assertEqual(payload["all_purpose_model"], "test-model")
 
     def test_status_treats_missing_model_list_as_available(self) -> None:
-        _OllamaHandler.tags_status = 404
+        _FakeModelHandler.models_status = 404
         payload = _get(f"{self.service_url}/api/ai-status")
         self.assertTrue(payload["available"])
 
@@ -385,8 +388,8 @@ class AssistantCoreTest(unittest.TestCase):
         )
         result = run_assistant(self.config, "Hi", [], Context(), tools)
         self.assertEqual(result["reply"], "Answer without tools.")
-        self.assertIn("tools", _OllamaHandler.requests[0])
-        self.assertNotIn("tools", _OllamaHandler.requests[1])
+        self.assertIn("tools", _FakeModelHandler.requests[0])
+        self.assertNotIn("tools", _FakeModelHandler.requests[1])
 
         self.script((500, {"error": "server exploded"}))
         with self.assertRaises(ModelRequestError) as caught:
