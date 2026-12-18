@@ -248,7 +248,9 @@
   flex-direction: column;
 
   width: min(24rem, calc(100vw - 2.5rem));
-  height: min(34rem, 65dvh);
+  /* Grow with the conversation up to a cap, then the message list scrolls. */
+  height: auto;
+  max-height: min(80dvh, 44rem);
 
   border: 1px solid var(--assistant-border);
   border-radius: 16px;
@@ -333,7 +335,7 @@
 
 .ai-assistant__messages {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 7rem;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -597,16 +599,20 @@
 /* ---------- Mobile ---------- */
 
 @media (max-width: 600px) {
-  /* On a phone the panel pops out upper-left of the bubble (it is anchored
-     near the top of the screen), leaving the lower-right corner — and the
-     bubble — free for the thumb and the microphone popup. */
+  /* On a phone the panel is a near-full-screen sheet anchored at the top:
+     the conversation is kept in memory when it closes, so it may as well
+     use the screen. The client sets an explicit height from the visual
+     viewport while open (see syncPanelHeight), which keeps the composer
+     above the on-screen keyboard; the dvh sizing here is the fallback.
+     The bubble stays free at the lower-right for the thumb and mic popup. */
   .ai-assistant__panel {
-    top: calc(0.75rem + env(safe-area-inset-top));
+    top: calc(0.5rem + env(safe-area-inset-top));
     bottom: auto;
     right: 0.5rem;
     left: 0.5rem;
     width: auto;
-    height: min(58dvh, 33rem);
+    height: calc(100dvh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: none;
     transform-origin: bottom right;
   }
 

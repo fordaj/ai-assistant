@@ -368,6 +368,8 @@
       this.context = resolveContext();
       this.recipePath = this.context.path ?? null;
       this.mobileMedia = window.matchMedia(MOBILE_MEDIA_QUERY);
+      this._onVisualViewportResize = () => this.syncPanelHeight();
+      window.visualViewport?.addEventListener("resize", this._onVisualViewportResize);
       this.lastScrollY = window.scrollY;
       this.scrollTicking = false;
 
@@ -608,11 +610,28 @@
       this.setOpen(!this.open);
     }
 
+    // On phones the panel is a near-full-screen sheet. Size it from the
+    // visual viewport so the composer stays above the on-screen keyboard
+    // (which shrinks the visual viewport) instead of hiding behind it.
+    // Desktop/tablet keep the CSS content-grown height.
+    syncPanelHeight() {
+      if (!this.panel) {
+        return;
+      }
+      if (!this.open || !window.matchMedia(MOBILE_MEDIA_QUERY).matches || !window.visualViewport) {
+        this.panel.style.height = "";
+        return;
+      }
+      const height = Math.max(240, Math.round(window.visualViewport.height - 16));
+      this.panel.style.height = `${height}px`;
+    }
+
     setOpen(open) {
       this.open = open;
       this.wrapper.classList.toggle("ai-assistant--open", open);
       this.button.setAttribute("aria-expanded", String(open));
       this.panel.setAttribute("aria-hidden", String(!open));
+      this.syncPanelHeight();
       // While the panel is open the bubble is the way to close it, so it
       // must not hide itself on mobile either.
       this.wrapper.classList.toggle("ai-assistant--hidden", false);

@@ -255,6 +255,7 @@ def chat(
         "stream": False,
         "temperature": MODEL_TEMPERATURE,
         "max_tokens": MAX_MODEL_TOKENS,
+        "reasoning_effort": "none",
     }
     if tools:
         payload["tools"] = list(tools)
