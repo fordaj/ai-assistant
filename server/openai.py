@@ -5,9 +5,7 @@ chat-completions shape (``POST /v1/chat/completions`` and ``GET /v1/models``)
 against a llama.cpp ``llama-server`` (or any other OpenAI-compatible server)
 with the standard library ``urllib``. A configured endpoint may be a bare
 base URL, carry a ``/v1`` suffix, or point at a full route URL; all are
-normalized to the server base. Legacy Ollama-era route suffixes
-(``/api/chat`` and friends) are also stripped so a pre-migration configured
-endpoint keeps normalizing to the same server instead of failing.
+normalized to the server base.
 
 Every failure is reported as one of two exceptions:
 
@@ -59,19 +57,13 @@ MODEL_PROBE_ERRORS = (HTTPError, URLError, OSError, ValueError, ModelRequestErro
 
 
 # Endpoint suffixes pointing at a specific route. Stripping them leaves the
-# base URL of the server. The ``/api/...`` forms are legacy Ollama-era shapes,
-# accepted so a pre-migration configuration value still normalizes to the
-# same server base instead of failing validation.
+# base URL of the server.
 _OPENAI_ENDPOINT_SUFFIXES = (
     "/v1/chat/completions",
     "/chat/completions",
     "/v1/models",
     "/models",
-    "/api/chat",
-    "/api/ps",
-    "/api/tags",
     "/v1",
-    "/api",
 )
 
 
