@@ -370,6 +370,10 @@
       this.mobileMedia = window.matchMedia(MOBILE_MEDIA_QUERY);
       this._onVisualViewportResize = () => this.syncPanelHeight();
       window.visualViewport?.addEventListener("resize", this._onVisualViewportResize);
+      // iOS scrolls the visual viewport when the keyboard opens (offsetTop
+      // grows) without resizing the layout viewport; listen to scroll too
+      // so the sheet follows the visible area instead of sliding off-screen.
+      window.visualViewport?.addEventListener("scroll", this._onVisualViewportResize);
       this.lastScrollY = window.scrollY;
       this.scrollTicking = false;
 
@@ -612,18 +616,26 @@
 
     // On phones the panel is a near-full-screen sheet. Size it from the
     // visual viewport so the composer stays above the on-screen keyboard
-    // (which shrinks the visual viewport) instead of hiding behind it.
-    // Desktop/tablet keep the CSS content-grown height.
+    // (which shrinks the visual viewport) instead of hiding behind it,
+    // and shift its top by the visual viewport's offset so it follows the
+    // visible area when iOS scrolls it (the sheet's top would otherwise
+    // slide off-screen above the keyboard). Desktop/tablet keep the CSS
+    // content-grown height.
     syncPanelHeight() {
       if (!this.panel) {
         return;
       }
       if (!this.open || !window.matchMedia(MOBILE_MEDIA_QUERY).matches || !window.visualViewport) {
         this.panel.style.height = "";
+        this.panel.style.top = "";
         return;
       }
-      const height = Math.max(240, Math.round(window.visualViewport.height - 16));
+      const vv = window.visualViewport;
+      const height = Math.max(240, Math.round(vv.height - 16));
       this.panel.style.height = `${height}px`;
+      this.panel.style.top = vv.offsetTop
+        ? `calc(${Math.round(vv.offsetTop)}px + 0.5rem + env(safe-area-inset-top))`
+        : "";
     }
 
     setOpen(open) {
