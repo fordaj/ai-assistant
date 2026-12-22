@@ -86,7 +86,9 @@ class _FakeModelHandler(BaseHTTPRequestHandler):
 class _Adapter:
     """Minimal host adapter for the contract service."""
 
-    def __init__(self, config: AssistantConfig, tools: ToolRegistry | None = None) -> None:
+    def __init__(
+        self, config: AssistantConfig, tools: ToolRegistry | None = None
+    ) -> None:
         self._config = config
         self._tools = tools or ToolRegistry()
 
@@ -147,7 +149,9 @@ class AssistantCoreTest(unittest.TestCase):
         _FakeModelHandler.models_body = {"data": [{"id": "test-model"}]}
 
         self.model_server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeModelHandler)
-        self.model_thread = threading.Thread(target=self.model_server.serve_forever, daemon=True)
+        self.model_thread = threading.Thread(
+            target=self.model_server.serve_forever, daemon=True
+        )
         self.model_thread.start()
         self.model_url = f"http://127.0.0.1:{self.model_server.server_address[1]}"
 
@@ -160,7 +164,9 @@ class AssistantCoreTest(unittest.TestCase):
 
         self.adapter = _Adapter(self.config)
         self.service = create_server(self.adapter, host="127.0.0.1", port=0)
-        self.service_thread = threading.Thread(target=self.service.serve_forever, daemon=True)
+        self.service_thread = threading.Thread(
+            target=self.service.serve_forever, daemon=True
+        )
         self.service_thread.start()
         self.service_url = f"http://127.0.0.1:{self.service.server_address[1]}"
 
@@ -188,7 +194,9 @@ class AssistantCoreTest(unittest.TestCase):
             ToolRegistry(),
             emit=events.append,
         )
-        self.assertEqual([event["type"] for event in events], ["status", "status", "metrics"])
+        self.assertEqual(
+            [event["type"] for event in events], ["status", "status", "metrics"]
+        )
         self.assertEqual(
             [event["state"] for event in events if event["type"] == "status"],
             [STATUS_CHECKING_MODEL, STATUS_THINKING],
@@ -206,9 +214,17 @@ class AssistantCoreTest(unittest.TestCase):
         )
         self.assertEqual(status_code, 200)
         text = raw.decode("utf-8")
-        types = [line[len("event: ") :] for line in text.splitlines() if line.startswith("event: ")]
+        types = [
+            line[len("event: ") :]
+            for line in text.splitlines()
+            if line.startswith("event: ")
+        ]
         self.assertEqual(types, ["status", "status", "metrics", "result"])
-        data_lines = [line[len("data: ") :] for line in text.splitlines() if line.startswith("data: ")]
+        data_lines = [
+            line[len("data: ") :]
+            for line in text.splitlines()
+            if line.startswith("data: ")
+        ]
         events = [json.loads(line) for line in data_lines]
         self.assertEqual([event["type"] for event in events], types)
         self.assertEqual(events[0]["state"], STATUS_CHECKING_MODEL)
@@ -219,12 +235,16 @@ class AssistantCoreTest(unittest.TestCase):
         self.script((200, _reply("Hi")))
         request = Request(
             f"{self.service_url}/api/ai-assistant",
-            data=json.dumps({"message": "Hi", "history": [], "stream": True}).encode("utf-8"),
+            data=json.dumps({"message": "Hi", "history": [], "stream": True}).encode(
+                "utf-8"
+            ),
             headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
             method="POST",
         )
         with urlopen(request, timeout=10) as response:
-            self.assertEqual(response.headers.get("Content-Type"), "text/event-stream; charset=utf-8")
+            self.assertEqual(
+                response.headers.get("Content-Type"), "text/event-stream; charset=utf-8"
+            )
             self.assertEqual(response.headers.get("Cache-Control"), "no-store")
             self.assertEqual(response.headers.get("Connection"), "close")
             self.assertEqual(response.headers.get("X-Accel-Buffering"), "no")
@@ -246,7 +266,11 @@ class AssistantCoreTest(unittest.TestCase):
             Tool(
                 "lookup",
                 "Look up a value.",
-                {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]},
+                {
+                    "type": "object",
+                    "properties": {"q": {"type": "string"}},
+                    "required": ["q"],
+                },
                 lookup,
             ),
             Tool(
@@ -268,7 +292,16 @@ class AssistantCoreTest(unittest.TestCase):
                             "message": {
                                 "role": "assistant",
                                 "content": "",
-                                "tool_calls": [{"id": "call_lookup", "type": "function", "function": {"name": "lookup", "arguments": '{"q": "x"}'}}],
+                                "tool_calls": [
+                                    {
+                                        "id": "call_lookup",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "lookup",
+                                            "arguments": '{"q": "x"}',
+                                        },
+                                    }
+                                ],
                             }
                         }
                     ]
@@ -287,11 +320,16 @@ class AssistantCoreTest(unittest.TestCase):
         )
         self.assertEqual(result["reply"], "Found it.")
         self.assertFalse(result["edited"])
-        self.assertEqual(calls, [{"arguments": {"q": "x"}, "context_id": "home/status"}])
+        self.assertEqual(
+            calls, [{"arguments": {"q": "x"}, "context_id": "home/status"}]
+        )
 
         requests = list(_FakeModelHandler.requests)
         self.assertEqual(len(requests), 2)
-        self.assertEqual([tool["function"]["name"] for tool in requests[0]["tools"]], ["lookup", "update"])
+        self.assertEqual(
+            [tool["function"]["name"] for tool in requests[0]["tools"]],
+            ["lookup", "update"],
+        )
         assistant_message, tool_message = requests[1]["messages"][-2:]
         self.assertEqual(assistant_message["role"], "assistant")
         self.assertEqual(len(assistant_message["tool_calls"]), 1)
@@ -305,7 +343,29 @@ class AssistantCoreTest(unittest.TestCase):
         # A successful write tool marks the reply as edited.
         _FakeModelHandler.requests.clear()
         self.script(
-            (200, {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{"id": "call_update", "type": "function", "function": {"name": "update", "arguments": "{}"}}]}}]}),
+            (
+                200,
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_update",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "update",
+                                            "arguments": "{}",
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                },
+            ),
             (200, _reply("Done.")),
         )
         result = run_assistant(self.config, "Do it", [], Context(), tools)
@@ -324,7 +384,10 @@ class AssistantCoreTest(unittest.TestCase):
         result = run_assistant(read_only_config, "Hi", [], Context(), tools)
         self.assertEqual(result["reply"], "Read-only answer.")
         self.assertEqual(
-            [tool["function"]["name"] for tool in _FakeModelHandler.requests[-1]["tools"]],
+            [
+                tool["function"]["name"]
+                for tool in _FakeModelHandler.requests[-1]["tools"]
+            ],
             ["lookup"],
         )
 
@@ -335,7 +398,15 @@ class AssistantCoreTest(unittest.TestCase):
             calls.append("update")
             return {"error": "Editing is only available on a recipe page"}
 
-        tools = ToolRegistry.of(Tool("update", "Change a value.", {"type": "object", "properties": {}, "required": []}, update, write=True))
+        tools = ToolRegistry.of(
+            Tool(
+                "update",
+                "Change a value.",
+                {"type": "object", "properties": {}, "required": []},
+                update,
+                write=True,
+            )
+        )
         read_only_config = AssistantConfig(
             endpoint=self.config.endpoint,
             model=self.config.model,
@@ -344,14 +415,41 @@ class AssistantCoreTest(unittest.TestCase):
             model_timeout_seconds=5,
         )
         self.script(
-            (200, {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{"id": "call_update", "type": "function", "function": {"name": "update", "arguments": "{}"}}]}}]}),
+            (
+                200,
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_update",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "update",
+                                            "arguments": "{}",
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                },
+            ),
             (200, _reply("Understood.")),
         )
         result = run_assistant(read_only_config, "Do it", [], Context(), tools)
 
         self.assertEqual(calls, ["update"])
         self.assertFalse(result["edited"])
-        self.assertIn("Editing is only available", json.loads(_FakeModelHandler.requests[-1]["messages"][-1]["content"])["error"])
+        self.assertIn(
+            "Editing is only available",
+            json.loads(_FakeModelHandler.requests[-1]["messages"][-1]["content"])[
+                "error"
+            ],
+        )
 
     # ----- status -------------------------------------------------------------
 
@@ -367,7 +465,9 @@ class AssistantCoreTest(unittest.TestCase):
             "image_available",
             "dictation_enabled",
         }
-        self.assertTrue(expected.issubset(payload), f"missing keys: {expected - set(payload)}")
+        self.assertTrue(
+            expected.issubset(payload), f"missing keys: {expected - set(payload)}"
+        )
         self.assertTrue(payload["configured"])
         self.assertTrue(payload["available"])
         self.assertEqual(payload["model"], "test-model")
@@ -381,7 +481,14 @@ class AssistantCoreTest(unittest.TestCase):
     # ----- errors and no-tools fallback ---------------------------------------
 
     def test_http_error_body_surfaced_and_tools_fallback(self) -> None:
-        tools = ToolRegistry.of(Tool("lookup", "Look up a value.", {"type": "object", "properties": {}, "required": []}, lambda *args: {"ok": True}))
+        tools = ToolRegistry.of(
+            Tool(
+                "lookup",
+                "Look up a value.",
+                {"type": "object", "properties": {}, "required": []},
+                lambda *args: {"ok": True},
+            )
+        )
         self.script(
             (400, {"error": "this model does not support tools"}),
             (200, _reply("Answer without tools.")),
@@ -429,7 +536,9 @@ class AssistantCoreTest(unittest.TestCase):
         )
         with urlopen(request, timeout=10) as response:
             self.assertEqual(response.status, 200)
-            self.assertEqual(json.loads(response.read()), {"text": "heard: audio bytes"})
+            self.assertEqual(
+                json.loads(response.read()), {"text": "heard: audio bytes"}
+            )
 
 
 if __name__ == "__main__":
