@@ -231,6 +231,32 @@ def _metrics_from_openai_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return metrics
 
 
+def _error_detail(body: bytes) -> str:
+    """Extract a readable error message from an error response body.
+
+    Servers report errors as ``{"error": "..."}``, OpenAI-shaped
+    ``{"error": {"message": ...}}``, or plain text. Anything else
+    falls back to the raw body text.
+    """
+
+    text = body.decode("utf-8", errors="replace").strip()
+    if not text:
+        return ""
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, str) and error.strip():
+            return error.strip()
+        if isinstance(error, dict):
+            detail = error.get("message")
+            if isinstance(detail, str) and detail.strip():
+                return detail.strip()
+    return text
+
+
 def chat(
     config: AssistantConfig,
     messages: Sequence[dict[str, Any]],
@@ -245,44 +271,57 @@ def chat(
     """
 
     chat_url = openai_chat_url(config.endpoint)
+    # No up-front model-name gate: with no configured name the model is
+    # auto-detected by a GET probe, but a server that is not running yet
+    # refuses that probe while still accepting the chat request itself
+    # (starting on demand). Send the request with the name we have
+    # (possibly "") so the request goes out; if the server rejects the
+    # empty name, resolve it now that the server is answering and retry
+    # once.
     model_name = resolve_model_name(config.endpoint, config.model)
-    if not model_name:
-        raise ModelUnavailable("Could not determine a model name; configure a model for the assistant.")
 
-    payload: dict[str, Any] = {
-        "model": model_name,
-        "messages": list(messages),
-        "stream": False,
-        "temperature": MODEL_TEMPERATURE,
-        "max_tokens": MAX_MODEL_TOKENS,
-        "reasoning_effort": "none",
-    }
-    if tools:
-        payload["tools"] = list(tools)
+    response = None
+    for attempt in (1, 2):
+        payload: dict[str, Any] = {
+            "model": model_name,
+            "messages": list(messages),
+            "stream": False,
+            "temperature": MODEL_TEMPERATURE,
+            "max_tokens": MAX_MODEL_TOKENS,
+            "reasoning_effort": "none",
+        }
+        if tools:
+            payload["tools"] = list(tools)
 
-    request = Request(
-        chat_url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": USER_AGENT,
-        },
-        method="POST",
-    )
+        request = Request(
+            chat_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "User-Agent": USER_AGENT,
+            },
+            method="POST",
+        )
 
-    try:
-        response = urlopen(request, timeout=config.model_timeout_seconds)
-    except HTTPError as exc:
-        # Surface the body: servers use it to say things like "does not support tools".
-        with exc:
-            details = exc.read(ERROR_BODY_READ_BYTES).decode("utf-8", errors="replace").strip()
-        message = f"Model request failed (HTTP {exc.code})"
-        if details:
-            message = f"{message}: {details}"
-        raise ModelRequestError(message) from exc
-    except (URLError, OSError) as exc:
-        raise ModelUnavailable(f"Could not reach the model endpoint: {exc}") from exc
+        try:
+            response = urlopen(request, timeout=config.model_timeout_seconds)
+            break
+        except HTTPError as exc:
+            # Surface the body: servers use it to say things like "does not support tools".
+            with exc:
+                details = _error_detail(exc.read(ERROR_BODY_READ_BYTES))
+            if attempt == 1 and not model_name:
+                resolved = resolve_model_name(config.endpoint, config.model)
+                if resolved:
+                    model_name = resolved
+                    continue
+            message = f"Model request failed (HTTP {exc.code})"
+            if details:
+                message = f"{message}: {details}"
+            raise ModelRequestError(message) from exc
+        except (URLError, OSError) as exc:
+            raise ModelUnavailable(f"Could not reach the model endpoint: {exc}") from exc
 
     try:
         with response:

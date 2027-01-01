@@ -455,14 +455,14 @@
       this.statusLine = createElement("p", "ai-assistant__status");
       this.statusLine.setAttribute("role", "status");
 
-      if (this.available) {
-        this.showIntro();
-        this.composer = this.buildComposer();
-        this.panel.append(header, this.messages, this.statusLine, this.composer);
-      } else {
-        const notice = createElement("p", "ai-assistant__unavailable", CFG.labels.unavailable);
-        this.panel.append(header, notice);
-      }
+      // The composer is shown whenever the assistant is configured, even
+      // when the availability probe could not reach the model just now:
+      // the chat request itself must always be attempted, so a failed
+      // probe must not block the user from trying. When the server
+      // cannot take the request, the chat error says so.
+      this.showIntro();
+      this.composer = this.buildComposer();
+      this.panel.append(header, this.messages, this.statusLine, this.composer);
 
       // The microphone popup. The user's thumb covers the bubble while
       // dictating, so the microphone sits directly above it; it is

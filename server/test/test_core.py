@@ -51,6 +51,9 @@ class _FakeModelHandler(BaseHTTPRequestHandler):
     requests: list[dict] = []
     models_status = 200
     models_body: object = {"data": [{"id": "test-model"}]}
+    # Simulate a server that starts on demand: the /v1/models probe
+    # starts answering 200 after the first chat POST.
+    flip_models_on_post = False
 
     def log_message(self, fmt: str, *args: object) -> None:
         pass
@@ -76,6 +79,8 @@ class _FakeModelHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or "0")
         payload = json.loads(self.rfile.read(length))
         type(self).requests.append(payload)
+        if type(self).flip_models_on_post:
+            type(self).models_status = 200
         if not type(self).responses:
             self._send(500, {"error": "no scripted response"})
             return
@@ -145,6 +150,7 @@ class AssistantCoreTest(unittest.TestCase):
         _FakeModelHandler.requests = []
         _FakeModelHandler.models_status = 200
         _FakeModelHandler.models_body = {"data": [{"id": "test-model"}]}
+        _FakeModelHandler.flip_models_on_post = False
 
         self.model_server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeModelHandler)
         self.model_thread = threading.Thread(target=self.model_server.serve_forever, daemon=True)
@@ -473,6 +479,55 @@ class AssistantCoreTest(unittest.TestCase):
         with self.assertRaises(ModelRequestError) as caught:
             run_assistant(self.config, "Hi", [], Context(), ToolRegistry())
         self.assertIn("server exploded", str(caught.exception))
+
+    # ----- chat is sent even when the probe cannot reach the server ---------
+    # A server that is not running yet refuses GET probes. With no
+    # configured model name the probe cannot resolve one, yet the chat
+    # must still be sent.
+
+    def _auto_config(self) -> AssistantConfig:
+        return AssistantConfig(
+            endpoint=self.model_url,
+            model="",
+            prompt_text="You are a helpful assistant.",
+            model_timeout_seconds=5,
+        )
+
+    def test_chat_sent_without_successful_probe(self) -> None:
+        _FakeModelHandler.models_status = 503
+        _FakeModelHandler.models_body = {"error": "server is starting; try again shortly"}
+        self.script((200, _reply("Ready and answering.")))
+        result = run_assistant(self._auto_config(), "Hi", [], Context(), ToolRegistry())
+        self.assertEqual(result["reply"], "Ready and answering.")
+        self.assertEqual(len(_FakeModelHandler.requests), 1)
+        self.assertEqual(_FakeModelHandler.requests[0]["model"], "")
+
+    def test_empty_model_rejected_then_resolved_and_retried(self) -> None:
+        _FakeModelHandler.models_status = 503
+        _FakeModelHandler.flip_models_on_post = True
+        self.script(
+            (400, {"error": "model is required"}),
+            (200, _reply("Answered after retry.")),
+        )
+        result = run_assistant(self._auto_config(), "Hi", [], Context(), ToolRegistry())
+        self.assertEqual(result["reply"], "Answered after retry.")
+        self.assertEqual([request["model"] for request in _FakeModelHandler.requests], ["", "test-model"])
+
+    def test_server_error_message_surfaced(self) -> None:
+        _FakeModelHandler.models_status = 503
+        self.script(
+            (
+                503,
+                {"error": "model server is busy with another workload; request blocked"},
+            )
+        )
+        with self.assertRaises(ModelRequestError) as caught:
+            run_assistant(self._auto_config(), "Hi", [], Context(), ToolRegistry())
+        message = str(caught.exception)
+        self.assertIn("busy with another workload", message)
+        self.assertNotIn('{"error"', message)
+        # Model discovery still fails, so there is no retry.
+        self.assertEqual(len(_FakeModelHandler.requests), 1)
 
     # ----- markdown -----------------------------------------------------------
 
